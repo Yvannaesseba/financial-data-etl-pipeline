@@ -6,68 +6,92 @@ This project was completed as part of my Amdari Data & Cloud Engineering interns
 
 The task was to build an ETL pipeline for Sablewave Financial, a fictional South African bank. The pipeline automates the extraction of CSV files from Google Drive, cleans the data using Python and pandas, and loads it into PostgreSQL for reporting and analysis.
 
+```text
+Google Drive (CSV files) → Python extraction → pandas transformation → PostgreSQL (staging schema)
 ```
-Google Drive (CSV files) → Python extract → pandas transform → PostgreSQL (staging schema)
-```
-
-## My Contribution
-
-The five Python modules were provided in the instructor's guide, and I used them as given. My own work was exploring the three datasets in a notebook before building the pipeline, setting up and running it on macOS (the guide was written for Ubuntu), checking the loaded data with SQL queries, and writing this documentation.
 
 ## Data Sources
 
 Three datasets were provided:
 
-| Dataset          | Records | Description                      |
-| ---------------- | ------: | -------------------------------- |
-| customers.csv    |     152 | Customer details and segments    |
-| accounts.csv     |     221 | Account information and balances |
-| transactions.csv |   2,025 | Financial transactions           |
+| Dataset | Original records | Description |
+|---|---:|---|
+| customers.csv | 152 | Customer details and segments |
+| accounts.csv | 221 | Account information and balances |
+| transactions.csv | 2,025 | Financial transactions |
 
-The datasets are linked through customer and account IDs. Accounts are linked to customers, while transactions are linked to accounts.
+The datasets are related through customer and account IDs. Each account belongs to a customer, and each transaction is associated with an account.
 
-## Tools and Project Structure
+## Technologies and Project Structure
 
-**Technologies:** Python, pandas, Google Drive API, PostgreSQL, SQLAlchemy and psycopg2.
+**Technologies:** Python, pandas, Jupyter Notebook, Google Drive API, PostgreSQL, SQLAlchemy, psycopg2, SQL and Git.
 
-```
+```text
+gdrive_to_postgres/
 ├── src/
-│   ├── config.py        loads settings from .env
-│   ├── extract.py       downloads files from Google Drive
-│   ├── transform.py     cleans and transforms the data
-│   ├── load.py          loads the data into PostgreSQL
-│   └── main.py          runs the pipeline
-├── notebooks/eda.ipynb  data exploration before building the pipeline
-├── sql/verification_queries.sql  checks run on the loaded data
-└── requirements.txt
+│   ├── config.py
+│   ├── extract.py
+│   ├── transform.py
+│   ├── load.py
+│   └── main.py
+├── eda.ipynb
+├── verification_queries.sql
+├── requirements.txt
+├── .gitignore
+└── README.md
 ```
+
+The `src` folder contains the ETL modules. The EDA notebook contains my initial exploration of the source data, while the SQL file contains queries used to examine and verify the data loaded into PostgreSQL.
+
+## Exploratory Data Analysis
+
+Before running the pipeline, I explored the three CSV files using pandas in a Jupyter notebook.
+
+The exploration included:
+
+- Checking the number of rows, columns and data types.
+- Identifying missing values and duplicate records.
+- Examining transaction amounts and categorical values.
+- Checking relationships between customers, accounts and transactions.
+
+This helped me understand the structure and quality of the source data and the reasons behind some of the cleaning rules used in the pipeline.
+
+The notebook is available in [`eda.ipynb`](eda.ipynb).
 
 ## ETL Process
 
-The pipeline downloads the three CSV files using the Google Drive API and a service account with read-only access.
+### Extraction
 
-The transformation applies the following rules:
+The pipeline connects to Google Drive using a service account with read-only access and downloads the three CSV files.
 
-| Problem                                  | Where                  | Rule applied                                                                                                             |
-| ---------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Inconsistent column names                | All files              | Converted to lower-case snake_case, e.g. `Customer ID` → `customer_id`                                              |
-| Completely empty rows                    | All files              | Removed                                                                                                                  |
-| Exact duplicate rows                     | All files              | Removed                                                                                                                  |
-| Leading or trailing spaces               | All files              | Trimmed from text columns                                                                                                |
-| Mixed casing                             | All files              | Names, account status, descriptions and channels converted to title case; emails to lower case                           |
-| Invalid dates (e.g. 31/02/2026)          | All files              | Converted to NULL; transactions with no valid date are removed                                                           |
-| Invalid or missing numbers               | Accounts, transactions | Converted to NULL; transactions with no valid amount are removed                                                         |
-| Deposits or refunds recorded as negative | Transactions           | Converted to positive                                                                                                    |
-| Money in and money out not distinguished | Transactions           | New `signed_amount` column: purchases, withdrawals, transfers and fees are negative; deposits and refunds are positive |
-| No audit trail                           | All files              | `source_file` and `loaded_at` columns added to every row                                                             |
+### Transformation
 
-The processed data is loaded into PostgreSQL under the `staging` schema. Records previously loaded from the same source file are deleted before reloading to prevent duplicates from accumulating.
+The transformation stage applies the following cleaning rules:
+
+| Problem | Rule applied |
+|---|---|
+| Inconsistent column names | Converted to lowercase snake_case |
+| Completely empty rows | Removed |
+| Exact duplicate rows | Removed |
+| Leading and trailing spaces | Trimmed from text columns |
+| Inconsistent text casing | Standardised names, statuses, descriptions, channels and email addresses |
+| Invalid dates | Converted to NULL; transactions without valid dates removed |
+| Invalid or missing numbers | Converted to NULL; transactions without valid amounts removed |
+| Negative deposits or refunds | Converted to positive values |
+| Money in and money out | Added `signed_amount` to distinguish incoming and outgoing transactions |
+| Missing load metadata | Added `source_file` and `loaded_at` columns |
+
+### Loading
+
+The cleaned data is loaded into the `staging` schema in PostgreSQL.
+
+Before loading records from a source file, the pipeline deletes previously loaded records associated with that file. This prevents duplicate records from accumulating during successful repeat executions.
 
 ## Setup and Execution
 
 The project requires Python, PostgreSQL and a Google Cloud service account with access to the source files.
 
-1. Create a virtual environment and install the dependencies:
+**1. Create a virtual environment and install dependencies**
 
 ```bash
 python3 -m venv venv
@@ -75,48 +99,90 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-2. Create a PostgreSQL user and database:
+**2. Create the PostgreSQL user and database**
+
+Run the following SQL using a PostgreSQL account with sufficient permissions:
 
 ```sql
 CREATE USER pipeline_user WITH PASSWORD 'your_password';
 CREATE DATABASE finance_db OWNER pipeline_user;
 ```
 
-3. Enable the Google Drive API, save the service account key in `credentials/credentials_service_account.json`, and share the source folder with the service account.
-4. Create a `.env` file containing `DRIVE_FOLDER_ID`, `SERVICE_ACCOUNT_FILE`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD`.
-5. Run the pipeline:
+**3. Configure Google Drive access**
+
+Enable the Google Drive API, save the service account key as `credentials/credentials_service_account.json`, and share the source folder with the service account.
+
+**4. Set environment variables**
+
+Create a `.env` file containing:
+
+```text
+DRIVE_FOLDER_ID=
+SERVICE_ACCOUNT_FILE=
+DB_HOST=
+DB_PORT=
+DB_NAME=
+DB_USER=
+DB_PASSWORD=
+```
+
+The `.env` file and service account credentials are excluded from version control and should never be committed to GitHub.
+
+**5. Run the pipeline**
 
 ```bash
 python src/main.py
 ```
 
-The `.env` file and service account credentials should not be committed to GitHub.
+## Results
 
-## Results and Verification
+After cleaning and loading, the following records were stored in PostgreSQL:
 
-| Dataset      | Original rows | Loaded rows |
-| ------------ | ------------: | ----------: |
-| Customers    |           152 |         150 |
-| Accounts     |           221 |         220 |
-| Transactions |         2,025 |       1,930 |
+| Dataset | Original rows | Loaded rows |
+|---|---:|---:|
+| Customers | 152 | 150 |
+| Accounts | 221 | 220 |
+| Transactions | 2,025 | 1,930 |
 
-The pipeline removed 2 duplicate customer records and 1 duplicate account record. For transactions, 25 duplicate records were removed, followed by 70 records with missing or invalid dates or amounts.
+The pipeline removed 2 duplicate customer records and 1 duplicate account record.
 
-I checked the loaded data with SQL queries in PostgreSQL (see `sql/verification_queries.sql`):
+For transactions, 25 duplicate records were removed, followed by 70 records with missing or invalid dates or amounts.
 
-| Check                                           | Result       |
-| ----------------------------------------------- | ------------ |
-| Duplicate customer, account and transaction IDs | [add result] |
-| Missing identifiers                             | [add result] |
-| Transactions with no matching account           | [add result] |
-| Accounts with no matching customer              | [add result] |
+## SQL Verification and Analysis
 
-I also ran analytical queries, including net amounts by category and joins across all three tables.
+After running the pipeline, I used PostgreSQL queries to check the loaded tables and explore the data.
 
-The pipeline was executed a second time with unchanged source files. All three row counts remained the same, while the `loaded_at` timestamps changed, confirming that the rerun replaced the previous records rather than duplicating them.
+These included:
 
-## Limitations and Improvements
+- Checking the final record counts in all three staging tables.
+- Calculating transaction counts and net amounts by category.
+- Joining transactions, accounts and customers to analyse transactions by customer segment.
 
-The current pipeline runs manually and processes all source files again on each execution.
+The queries are available in [`verification_queries.sql`](verification_queries.sql).
 
-Possible improvements include incremental loading, automated scheduling, additional data validation and better handling of failures during loading.
+### Repeat Execution Test
+
+I executed the pipeline a second time using the same source files.
+
+The record counts remained unchanged:
+
+- Customers: 150
+- Accounts: 220
+- Transactions: 1,930
+
+The `loaded_at` timestamps changed, showing that records were reloaded without increasing the total row counts.
+
+This demonstrates that the pipeline can be rerun successfully with unchanged input files without accumulating duplicates.
+
+## Limitations and Future Improvements
+
+The current pipeline runs manually and processes the source files again on every execution.
+
+Possible improvements include:
+
+- Incremental loading to process only new or changed data.
+- Automated scheduling.
+- Additional data-quality checks.
+- Improved transaction handling to make database loading safer if a failure occurs.
+
+These improvements would make the pipeline more efficient and reliable for larger datasets.
